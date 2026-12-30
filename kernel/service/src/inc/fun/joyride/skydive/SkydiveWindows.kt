@@ -14,6 +14,7 @@ import android.view.accessibility.*
 import android.view.inputmethod.EditorInfo
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.StartWidget
+import inc.`fun`.joyride.aihub.AiHub
 
 class SkydiveWindows : AccessibilityService() {
     companion object {
@@ -24,18 +25,22 @@ class SkydiveWindows : AccessibilityService() {
         instance = this
         // Restore Joy if Android killed the previous process before the session could end.
         StartWidget.refresh(this)
+        // The AI Team Hub mode keeps its WebSocket in this system-bound service.
+        runCatching { AiHub.onServiceConnected(this) }
         MainActivity.update()
     }
     override fun onUnbind(intent: Intent): Boolean {
         dismissEndAlert()
         binding = null
         instance = null
+        runCatching { AiHub.onServiceUnbound() }
         SkydiveForeground.active?.end()
         MainActivity.update()
         return super.onUnbind(intent)
     }
     override fun onInterrupt() { SkydiveForeground.active?.end() }
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        runCatching { AiHub.onAccessibilityEvent() }
         val active = SkydiveForeground.active ?: return
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()
         active.observe()
