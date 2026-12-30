@@ -27,10 +27,7 @@ jobs:
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$SDK/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1)"
-          fi
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
           if [ -z "$SDKMANAGER" ]; then
             echo "sdkmanager not found; downloading command line tools"
             mkdir -p "$SDK/cmdline-tools"
@@ -40,10 +37,19 @@ jobs:
             SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           fi
           echo "SDKMANAGER=$SDKMANAGER"
+          echo "--- installed before ---"
+          ls "$SDK/platforms" 2>/dev/null || true
+          ls "$SDK/build-tools" 2>/dev/null || true
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          echo "--- available ---"
+          "$SDKMANAGER" --list 2>/dev/null | grep -E "platforms;android-3[5-9]|build-tools;3[5-9]\." | sort -u | head -30 || true
           "$SDKMANAGER" --install "platforms;android-37" "build-tools;37.0.0" \
             || "$SDKMANAGER" --install "platforms;android-37" "build-tools;36.0.0" \
-            || "$SDKMANAGER" --install "platforms;android-37"
+            || "$SDKMANAGER" --install "platforms;android-37" \
+            || true
+          echo "--- installed after ---"
+          ls "$SDK/platforms" 2>/dev/null || true
+          ls "$SDK/build-tools" 2>/dev/null || true
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
