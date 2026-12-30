@@ -12,6 +12,18 @@ https://github.com/user-attachments/assets/b813320c-8d24-4f45-96f4-c1636f3f0c61
 
 [Install the latest APK](https://github.com/fundotinc/joyride/releases/latest)
 
+## AI Team Hub mode (fork addition)
+
+This fork adds a **user-configurable `wss://` backend** alongside the original ChatGPT/Skydive flow.
+The app sends its accessibility UI tree to a hub the user runs and executes JSON commands
+(`tap`, `long_press`, `type`, `scroll`, `swipe`, `back`, `home`, `open_app`, `screenshot`)
+through the same `SkydiveWindows` AccessibilityService. Hub URL and pairing token are entered
+in the app's large-text **AI 팀 허브** screen and are never compiled into the APK.
+
+See [docs/ai-hub.md](docs/ai-hub.md) for the wire protocol and phone setup steps.
+The debug APK is built by `.github/workflows/android-build.yml` and uploaded as the
+`joyride-aihub-debug-apk` artifact.
+
 ## How to use
 
 1. Unpack the Joyride package.
