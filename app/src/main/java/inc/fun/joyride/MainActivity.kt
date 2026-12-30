@@ -26,11 +26,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
+import inc.`fun`.joyride.aihub.AiHub
+import inc.`fun`.joyride.aihub.AiHubConfig
 import inc.`fun`.joyride.art.*
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.SkydiveWindows
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import java.net.UnknownHostException
@@ -40,9 +43,11 @@ class MainActivity : ComponentActivity() {
     private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
     }
-    private enum class Page { WELCOME, SIGN_IN, ACCESS, HOME }
+    private enum class Page { WELCOME, SIGN_IN, ACCESS, HOME, HUB }
     private val login by lazy { ChatLogin(applicationContext) }
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
+    private val hub by lazy { AiHubConfig(this) }
+    private val hubScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val live get() = SkydiveForeground.active != null
     private val connected get() = SkydiveWindows.instance != null
     private val controls by lazy { ComponentName(this, SkydiveWindows::class.java) }
@@ -74,6 +79,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        AiHub.init(applicationContext)
+        hubScope.launch {
+            AiHub.status.collect { status ->
+                if (::page.isInitialized && page == Page.HUB) (current as? HubView)?.render(status, controlsEnabled)
+            }
+        }
         container = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
@@ -101,6 +112,7 @@ class MainActivity : ComponentActivity() {
             live -> Page.HOME
             saved != null -> saved
             !setup.getBoolean("welcomed", false) -> Page.WELCOME
+            hub.mode == AiHubConfig.MODE_HUB -> Page.HUB
             !login.signedIn -> Page.SIGN_IN
             !setup.getBoolean("finished", false) -> Page.ACCESS
             else -> Page.HOME
@@ -132,13 +144,14 @@ class MainActivity : ComponentActivity() {
             Page.WELCOME -> WelcomeView(this, unwrapped) {
                 unwrapped = true
                 setup.edit().putBoolean("welcomed", true).apply()
-                show(Page.SIGN_IN)
+                show(if (hub.mode == AiHubConfig.MODE_HUB) Page.HUB else Page.SIGN_IN)
             }
             Page.SIGN_IN -> SetupView(this, false, ::goBack, ::signIn) {}
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
             Page.HOME -> HomeView(this, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
             }, ::options) { browse(Uri.parse("https://discord.gg/qYBbGmwBhr")) }
+            Page.HUB -> HubView(this, ::connectHub, ::openAccessibilitySettings) { AiHub.disconnect() }
         }
         pages.addView(screen, MATCH_PARENT, MATCH_PARENT)
         if (intro != null) {
@@ -190,9 +203,11 @@ class MainActivity : ComponentActivity() {
             return show(Page.ACCESS)
         }
         if ((page == Page.ACCESS || page == Page.HOME) && !login.signedIn && !live) {
-            pendingStart = false
-            controlsWait.deadline = 0L
-            return show(Page.SIGN_IN)
+            if (hub.mode != AiHubConfig.MODE_HUB) {
+                pendingStart = false
+                controlsWait.deadline = 0L
+                return show(Page.SIGN_IN)
+            }
         }
         if (page == Page.ACCESS && (accessStep != AccessStep.INTRO || pendingStart) && controlsEnabled) return finishSetup()
         when (val view = current) {
@@ -204,6 +219,7 @@ class MainActivity : ComponentActivity() {
                 else view.show(title,
                     signInError ?: getString(R.string.sharing_notice),
                     if (login.signedIn) "Continue" else "Sign in with ChatGPT")
+                view.hubOption("AI Team Hub로 시작 (ChatGPT 로그인 없이)") { useHubMode() }
             } else {
                 val title = "I can use any app you ask me to"
                 val controls = getString(R.string.controls_name)
@@ -241,6 +257,40 @@ class MainActivity : ComponentActivity() {
                 val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else message
                 view.show(live, pendingStart, status, if (offerWidget) ::addWidget else null)
             }
+            is HubView -> view.render(AiHub.status.value, controlsEnabled)
+        }
+    }
+
+    private fun useHubMode() {
+        hub.mode = AiHubConfig.MODE_HUB
+        setup.edit().putBoolean("finished", true).apply()
+        show(Page.HUB)
+    }
+
+    private fun connectHub(url: String, token: String): String? {
+        val normalized = AiHubConfig.normalizeUrl(url)
+            ?: return "주소는 wss:// 로 시작하는 전체 주소여야 해요. 예: wss://<허브 주소>:9443/ws"
+        val cleanToken = token.trim()
+        if (cleanToken.isEmpty()) return "페어링 토큰을 입력해 주세요."
+        hub.url = normalized
+        hub.token = cleanToken
+        hub.mode = AiHubConfig.MODE_HUB
+        hub.enabled = true
+        setup.edit().putBoolean("finished", true).apply()
+        val ax = SkydiveWindows.instance
+        if (ax != null) AiHub.reconnect(ax)
+        refresh()
+        return null
+    }
+
+    private fun openAccessibilitySettings() {
+        val hint = "설정 → 접근성에서 Joyride Controls를 켜 주세요."
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .putExtra(":settings:fragment_args_key", controls.flattenToString()))
+            Toast.makeText(this, hint, Toast.LENGTH_LONG).show()
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, hint, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -461,6 +511,10 @@ class MainActivity : ComponentActivity() {
             signIn()
             true
         }
+        options.menu.add("AI Team Hub").setOnMenuItemClickListener {
+            show(Page.HUB)
+            true
+        }
         options.menu.add(R.string.sign_out).setOnMenuItemClickListener {
             accessDenied = false
             awaitingLogin = false
@@ -542,6 +596,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         visible.value = this
         refresh()
+        if (page == Page.HUB && hub.mode == AiHubConfig.MODE_HUB) {
+            SkydiveWindows.instance?.let { AiHub.ensureConnected(it) }
+            (current as? HubView)?.render(AiHub.status.value, controlsEnabled)
+        }
         if (widgetStart) {
             widgetStart = false
             if (page == Page.HOME && !live && !pendingStart) {
@@ -561,6 +619,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         dialog?.dismiss()
+        hubScope.cancel()
         super.onDestroy()
     }
 
