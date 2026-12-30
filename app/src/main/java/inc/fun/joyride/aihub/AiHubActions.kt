@@ -194,12 +194,8 @@ object AiHubActions {
                 try {
                     if (clear) {
                         connection.deleteSurroundingText(start, existing.length - end)
-                        connection.commitText(text, 1)
-                    } else if (selStart != selEnd) {
-                        connection.commitText(text, 1)
-                    } else {
-                        connection.commitText(text, 1)
                     }
+                    connection.commitText(text, 1, null)
                     method = "ime"
                     applied = true
                 } catch (_: Exception) {
@@ -228,7 +224,7 @@ object AiHubActions {
         val quality = command.optInt("quality", 60).coerceIn(20, 95)
         val maxSide = command.optInt("max_side", 1080).coerceIn(320, 2400)
         try {
-            ax.takeScreenshot(Display.DEFAULT_DISPLAY, main,
+            ax.takeScreenshot(Display.DEFAULT_DISPLAY, ax.mainExecutor,
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                         val buffer = screenshot.hardwareBuffer
