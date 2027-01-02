@@ -81,6 +81,7 @@ object AiHub {
 
     /** Called from SkydiveWindows.onUnbind. */
     fun onServiceUnbound() {
+        runCatching { AiHubCursor.detach() }
         access = null
         cancelReconnect()
         connected = false
