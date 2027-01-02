@@ -25,6 +25,10 @@ import java.io.ByteArrayOutputStream
  * Supported actions: tap, long_press, swipe, scroll, back, home, recents, notifications,
  * open_app, type, screenshot, get_state. Every action answers exactly once with a JSON object
  * containing `ok` and either result fields or `error`.
+ *
+ * tap, long_press, swipe and scroll also ask [AiHubCursor] to draw a cursor on the screen so the
+ * person holding the phone can see where the hub is touching. The cursor never runs for a finger
+ * touch by the user, and a cursor failure never blocks the gesture.
  */
 object AiHubActions {
     private val main = Handler(Looper.getMainLooper())
@@ -45,7 +49,7 @@ object AiHubActions {
         try {
             when (action) {
                 "tap" -> tap(ax, command, 45L, reply)
-                "long_press" -> tap(ax, command, command.optLong("duration_ms", 650L).coerceIn(300L, 3000L), reply)
+                "long_press" -> tap(ax, command, command.optLong("duration_ms", 650L).coerceIn(300L, 3000L), reply, longPress = true)
                 "swipe" -> swipe(ax, command, reply)
                 "scroll" -> scroll(ax, command, reply)
                 "back" -> global(ax, AccessibilityService.GLOBAL_ACTION_BACK, reply)
@@ -73,11 +77,13 @@ object AiHubActions {
         reply(JSONObject().put("ok", false).put("error", error))
     }
 
-    private fun tap(ax: SkydiveWindows, command: JSONObject, durationMs: Long, reply: (JSONObject) -> Unit) {
+    private fun tap(ax: SkydiveWindows, command: JSONObject, durationMs: Long, reply: (JSONObject) -> Unit,
+                    longPress: Boolean = false) {
         val x = command.optDouble("x", Double.NaN)
         val y = command.optDouble("y", Double.NaN)
         if (!x.isFinite() || !y.isFinite()) return fail(reply, "invalid_coordinates")
         if (!inside(ax, x, y)) return fail(reply, "coordinates_outside_screen")
+        AiHubCursor.tap(ax, x.toFloat(), y.toFloat(), durationMs, longPress)
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         gesture(ax, StrokeDescription(path, 0, durationMs), reply)
     }
@@ -91,6 +97,7 @@ object AiHubActions {
             return fail(reply, "invalid_coordinates")
         if (!inside(ax, x1, y1) || !inside(ax, x2, y2)) return fail(reply, "coordinates_outside_screen")
         val duration = command.optLong("duration_ms", 300L).coerceIn(50L, 5000L)
+        AiHubCursor.path(ax, x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration)
         val path = Path().apply {
             moveTo(x1.toFloat(), y1.toFloat())
             lineTo(x2.toFloat(), y2.toFloat())
@@ -124,6 +131,7 @@ object AiHubActions {
         val x2 = ex.coerceIn(2f, w - 3f)
         val y2 = ey.coerceIn(2f, h - 3f)
         val duration = command.optLong("duration_ms", 350L).coerceIn(100L, 2000L)
+        AiHubCursor.path(ax, x1, y1, x2, y2, duration)
         val path = Path().apply {
             moveTo(x1, y1)
             lineTo(x2, y2)
