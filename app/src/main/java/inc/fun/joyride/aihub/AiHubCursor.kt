@@ -299,6 +299,7 @@ private class CursorView(val service: SkydiveWindows) : View(service) {
     private fun drawArrow(canvas: Canvas, x: Float, y: Float, scale: Float, alpha: Float) {
         val a = (255f * alpha).toInt().coerceIn(0, 255)
         fill.alpha = a
+        fill.setShadowLayer(3.0f * d, 0f, 1.2f * d, (SHADOW_ALPHA * a / 255) shl 24)
         ink.alpha = a
         canvas.save()
         canvas.translate(x, y)
@@ -311,6 +312,7 @@ private class CursorView(val service: SkydiveWindows) : View(service) {
     private companion object {
         const val WHITE = 0xffffffff.toInt()
         const val CHARCOAL = 0xff1a1a1f.toInt()
+        const val SHADOW_ALPHA = 102 // 0x66, soft shadow under the pointer
 
         const val RIPPLE_MS = 420L
         const val TAP_HOLD_MS = 450L
