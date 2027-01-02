@@ -11,8 +11,8 @@ android {
         applicationId = "inc.fun.joyride"
         minSdk = 31
         targetSdk = 37
-        versionCode = 32
-        versionName = "0.1.30-aihub"
+        versionCode = 33
+        versionName = "0.1.30-aihub-v3"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,6 +33,20 @@ android {
             keyAlias = "skydroid"
             keyPassword = storePassword
         }
+    }
+    // Fixed signing key from the GitHub Actions secrets (AIHUB_KEYSTORE_BASE64 decoded by the
+    // workflow). When present, every debug APK is signed with the same key so it can be installed
+    // as an in-place update. Without it the default per-runner debug key is used as before.
+    val fixedStore = providers.environmentVariable("AIHUB_KEYSTORE_PATH").orNull
+        ?.takeIf { it.isNotBlank() && file(it).exists() }
+    if (fixedStore != null) {
+        val fixedSigning = signingConfigs.getByName("debug")
+        fixedSigning.storeFile = file(fixedStore)
+        fixedSigning.storePassword = providers.environmentVariable("AIHUB_KEYSTORE_PASS").orNull.orEmpty()
+        fixedSigning.keyAlias = providers.environmentVariable("AIHUB_KEY_ALIAS").orNull
+            ?.takeIf { it.isNotBlank() } ?: "aihub"
+        fixedSigning.keyPassword = providers.environmentVariable("AIHUB_KEY_PASS").orNull
+            ?.takeIf { it.isNotBlank() } ?: fixedSigning.storePassword
     }
     buildTypes {
         release {
